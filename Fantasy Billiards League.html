@@ -1,0 +1,392 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fantasy Billiards League</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Barlow:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE: sports-desk scoreboard, crisp and confident
+   IDEA: the tournament score sheet pinned beside a blue-cloth table
+   PICTURE: the standings board itself, ranks drawn as numbered pool balls
+   COLOUR+TYPE: tournament-blue cloth, ivory cue ball, 1-ball yellow accent; Barlow Condensed + Barlow
+   LAYOUT: cloth band header with refresh, tabbed sheet below, one calm column */
+:root{color-scheme:light dark;--bg:light-dark(#f6f1e4,#0c121d);--card:light-dark(#fffdf7,#141d2c);--ink:light-dark(#141a24,#ece8dc);--mute:light-dark(#5d6573,#9aa3b2);--line:light-dark(#e2dac6,#253247);--felt:#1b4f91;--felt2:#123a6b;--y:#f5c400;--red:#d62b2b}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Barlow,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:"Barlow Condensed",Barlow,sans-serif;font-weight:700;line-height:1.05;margin:0;text-wrap:balance}
+button,input,select,textarea{font:inherit;font-size:16px;color:inherit}
+button{min-height:44px;padding:0 16px;border-radius:10px;border:1px solid var(--line);background:var(--card);cursor:pointer;font-weight:600}
+button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px solid var(--y);outline-offset:2px}
+button:disabled{opacity:.5;cursor:not-allowed}
+input,select,textarea{min-height:44px;padding:8px 12px;border-radius:10px;border:1px solid var(--line);background:var(--card)}
+.pri{background:var(--y);color:#141a24;border-color:var(--y)}
+.wrap{max-width:1100px;margin:0 auto;padding:0 max(4vw,16px)}
+.num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.mute{color:var(--mute)}.small{font-size:14px}
+table{width:100%;border-collapse:collapse}th,td{padding:10px 8px;border-bottom:1px solid var(--line);text-align:left;vertical-align:middle}th{font-size:14px;color:var(--mute);font-weight:600}
+.scroll{overflow-x:auto}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+@media(max-width:600px){table{font-size:14px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;color:var(--mute)}.stack td:empty{display:none}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+
+<style>
+.cloth{background:radial-gradient(120% 140% at 30% 0%,var(--felt) 0%,var(--felt2) 70%);color:#f6f1e4;padding:28px 0 0;border-bottom:10px solid #5a3a22;box-shadow:inset 0 -6px 0 #3e2716}
+.top{display:flex;flex-wrap:wrap;gap:16px;align-items:flex-end;justify-content:space-between}
+.top h1{font-size:clamp(34px,6vw,52px)}
+.top .sub{opacity:.85;margin-top:6px}
+.ref{display:flex;flex-direction:column;align-items:flex-end;gap:6px;text-align:right}
+.ref .st{font-size:14px;opacity:.9;max-width:340px}
+@media(max-width:600px){.ref{align-items:flex-start;text-align:left}}
+.tabs{display:flex;gap:4px;margin-top:22px;overflow-x:auto}
+.tabs button{border:0;border-radius:10px 10px 0 0;background:transparent;color:#f6f1e4;opacity:.8;flex:none}
+.tabs button[aria-selected=true]{background:var(--bg);color:var(--ink);opacity:1}
+</style>
+<header class="cloth">
+  <div class="wrap">
+    <div class="top">
+      <div><h1 id="lgName">Fantasy Billiards League</h1><div class="sub" id="lgSub"></div></div>
+      <div class="ref"><button class="pri" id="btnRefresh">Refresh earnings</button><div class="st" id="status"></div></div>
+    </div>
+    <nav class="tabs" role="tablist" id="tabs">
+      <button data-t="standings" aria-selected="true">Standings</button>
+      <button data-t="rounds">Rounds</button>
+      <button data-t="draft">Rosters</button>
+      <button data-t="settings">League settings</button>
+      <button data-t="data">Data</button>
+    </nav>
+  </div>
+</header>
+
+<style>
+main{padding:28px 0 60px}
+.view{display:none}.view.on{display:block}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px}
+.ball{display:inline-grid;place-items:center;width:34px;height:34px;border-radius:50%;font:700 14px "Barlow Condensed",sans-serif;color:#fff;position:relative;box-shadow:inset -4px -5px 0 rgba(0,0,0,.25),inset 3px 3px 0 rgba(255,255,255,.25)}
+.ball span{background:#fff;color:#111;border-radius:50%;width:20px;height:20px;display:grid;place-items:center;font-size:12px}
+.bar{height:10px;border-radius:5px;background:var(--line);overflow:hidden;margin-top:6px}.bar i{display:block;height:100%;background:var(--felt)}
+.lead{font-size:clamp(22px,3vw,30px);margin-bottom:6px}
+.rule{margin:0 0 18px;max-width:70ch}
+.empty{padding:28px;text-align:center;color:var(--mute)}
+</style>
+<main class="wrap">
+  <section class="view on" id="v-standings">
+    <h2 class="lead" id="stTitle">Standings</h2>
+    <p class="rule mute" id="stRule"></p>
+    <div class="card scroll"><table class="stack" id="stTable"></table></div>
+  </section>
+
+  <style>
+  .chips{display:flex;gap:8px;overflow-x:auto;padding-bottom:6px;margin-bottom:14px}
+  .chips button{flex:none}.chips button[aria-pressed=true]{background:var(--felt);color:#fff;border-color:var(--felt)}
+  .kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:12px;margin-bottom:14px}
+  .kpis div{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px 14px}
+  .kpis b{display:block;font:700 26px "Barlow Condensed",sans-serif}
+  .capped{color:var(--red);font-weight:600}
+  </style>
+  <section class="view" id="v-rounds">
+    <h2 class="lead">Weekly rounds</h2>
+    <p class="rule mute">Each round is one calendar week (Monday start). A player's round earnings are the growth in their AZBilliards year-to-date total since the previous week's snapshot. No player can score more than the round's cap.</p>
+    <div class="chips" id="rdChips"></div>
+    <div id="rdBody"></div>
+  </section>
+
+  <style>
+  .dgrid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.3fr);gap:18px;align-items:start}
+  @media(max-width:860px){.dgrid{grid-template-columns:minmax(0,1fr)}}
+  .teams{display:grid;gap:12px}
+  .team input{width:100%;font-weight:600}
+  .slot{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:6px 0;border-bottom:1px dashed var(--line)}
+  .slot button{min-height:36px;padding:0 10px}
+  .open{color:var(--mute);font-style:italic}
+  .tools{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px}.tools input{flex:1 1 180px}
+  .pool select{min-height:40px;max-width:170px}
+  </style>
+  <section class="view" id="v-draft">
+    <h2 class="lead">Rosters</h2>
+    <p class="rule mute">Assign players from the leaderboard pool. A player can only be on one team. Roster changes count from the current week's round onward.</p>
+    <div class="dgrid">
+      <div class="teams" id="teamCards"></div>
+      <div class="card">
+        <div class="tools">
+          <input id="q" placeholder="Search players" aria-label="Search players">
+          <select id="gf" aria-label="Filter"><option value="">All</option><option value="M">Men</option><option value="W">Women</option><option value="free">Undrafted</option></select>
+        </div>
+        <div class="scroll pool"><table id="poolTable"></table></div>
+        <div class="tools" style="margin-top:12px"><input id="addName" placeholder="Add a player not in the pool"><button id="btnAdd">Add</button></div>
+      </div>
+    </div>
+  </section>
+
+  <style>
+  .form{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:16px}
+  .form label{display:grid;gap:6px;font-weight:600}.form small{font-weight:400;color:var(--mute)}
+  .chk{display:flex!important;gap:10px;align-items:flex-start}.chk input{min-height:auto;width:22px;height:22px;margin-top:2px}
+  </style>
+  <section class="view" id="v-settings">
+    <h2 class="lead">League settings</h2>
+    <div class="card form" id="setForm">
+      <label>League name<input id="sName"></label>
+      <label>Season<input id="sSeason" type="number" min="2000" max="2100"><small>Uses that year's AZBilliards money list.</small></label>
+      <label>Number of teams<input id="sTeams" type="number" min="2" max="24"></label>
+      <label>Roster size<input id="sRoster" type="number" min="1" max="30"><small>Shrinking it drops the last players from each roster.</small></label>
+      <label>Leaderboard pages for player pool<input id="sPool" type="number" min="1" max="130"><small>15 players a page.</small></label>
+      <label>Max pages to search for drafted players<input id="sMax" type="number" min="1" max="130"><small>A drafted player not found by then counts as unchanged.</small></label>
+      <label class="chk"><input type="checkbox" id="sZeros"><span>Count non-earners in the cap average<br><small>Off: the cap is the average among drafted players who earned that week. On: every drafted player counts, including $0 weeks (lower cap).</small></span></label>
+      <label class="chk"><input type="checkbox" id="sYtd"><span>Score year-to-date money as the first round<br><small>Off: the first refresh is just a starting point and scoring begins the week after.</small></span></label>
+    </div>
+  </section>
+
+  <style>
+  .dcols{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:18px}
+  textarea{width:100%;min-height:160px;font-size:14px}
+  .row{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+  </style>
+  <section class="view" id="v-data">
+    <h2 class="lead">Data</h2>
+    <div class="dcols">
+      <div class="card">
+        <h3>Refresh schedule</h3>
+        <p id="dSched" class="mute"></p>
+        <h3 style="margin-top:16px">Snapshots</h3>
+        <div class="scroll"><table id="snapTable"></table></div>
+      </div>
+      <div class="card">
+        <h3>Paste leaderboard rows</h3>
+        <p class="mute small">Backup if the automatic fetch is blocked: open the AZBilliards leaderboard, select the table rows on as many pages as you need, copy and paste them here. They're merged into this week's snapshot.</p>
+        <textarea id="paste" placeholder="1	M	Pool	GER	Joshua Filler	$407,640.00"></textarea>
+        <div class="row"><button class="pri" id="btnPaste">Import pasted rows</button></div>
+      </div>
+      <div class="card">
+        <h3>Backup</h3>
+        <p class="mute small">Everything is stored in this browser only. Export to move the league to another device or keep a copy.</p>
+        <div class="row"><button id="btnExport">Download backup</button><button id="btnCopy">Copy backup</button><label class="mute small" style="display:flex;align-items:center;gap:8px">Restore<input type="file" id="fileIn" accept=".json,application/json"></label></div>
+        <div class="row"><button id="btnReset">Reset league</button></div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<script>
+{
+const KEY='fbl.v2', WEEK=7*864e5;
+const TEAMS={"James": [["Fedor Gorst", "USA", "M", 250190, 3], ["Robbie Capito", "HKG", "M", 116145, 12], ["Kledio Kaci", "ALB", "M", 53381, 43], ["Quoc Hoang Duong", "VIE", "M", 68950, 31], ["Mickey Krause", "DEN", "M", 31570, 67]], "Billy": [["Shane Van Boening", "USA", "M", 209705, 4], ["Alexandros Kazakis", "GRE", "M", 50415, 45], ["Seo Seoa", "KOR", "W", 125338, 11], ["Jayson Shaw", "SCO", "M", 113863, 13], ["Pia Filler", "GER", "W", 88641, 20]], "John": [["Joshua Filler", "GER", "M", 407640, 1], ["Pijus Labutis", "LTU", "M", 30400, 69], ["Denis Grabe", "EST", "M", 59088, 38], ["Wiktor Zielinski", "POL", "M", 93294, 19], ["Justin Bergman", "USA", "M", 55440, 41]], "Willino": [["Aloysius Yapp", "SIN", "M", 162600, 6], ["Johann Chua", "PHI", "M", 59000, 39], ["Eklent Kaci", "ALB", "M", 95973, 18], ["Jasmin Ouschan", "AUT", "W", 72063, 27], ["Jesus Atencio", "VEN", "M", 39400, 56]], "Nick": [["Francisco Sanchez-Ruiz", "ESP", "M", 274045, 2], ["Moritz Neuhausen", "GER", "M", 66500, 32], ["Albin Ouschan", "AUT", "M", 49440, 46], ["Pin-Yi Ko", "TPE", "M", 33250, 65], ["Naoyuki Oi", "JPN", "M", 76265, 26]], "Mark": [["Carlo Biado", "PHI", "M", 127950, 10], ["Ping-Chung Ko", "TPE", "M", 14000, 122], ["Chezka Centeno", "PHI", "W", 140469, 8], ["Jonas Souto Comino", "ESP", "M", 45650, 51], ["Wojciech Szewczyk", "POL", "M", 169054, 5]]};
+const UNDRAFTED=[["Chieh-Yu Chou", "TPE", "W", 145327, 7], ["Aleksa Pecelj", "SRB", "M", 128640, 9], ["David Alcaide", "ESP", "M", 106758, 14], ["Marharyta Fefilava", "BLR", "W", 102219, 15]];
+const BASE_T=new Date(2026,11,4,10,45).getTime();
+const BALLS=['#f5c400','#1f4fb4','#d62b2b','#5b2a86','#f07a1a','#1d7a46','#7a1f2b','#111'];
+const PROXIES=[u=>u,u=>'https://corsproxy.io/?url='+encodeURIComponent(u),u=>'https://api.allorigins.win/raw?url='+encodeURIComponent(u),u=>'https://api.codetabs.com/v1/proxy/?quest='+encodeURIComponent(u)];
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const norm=s=>String(s).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g,'').replace(/[^a-z0-9]/g,'');
+const usd=n=>'$'+Math.round(n||0).toLocaleString('en-US');
+const money=t=>parseFloat(String(t).replace(/[^0-9.]/g,''))||0;
+const uid=()=>Math.random().toString(36).slice(2,9);
+const pad=n=>String(n).padStart(2,'0');
+const ymd=d=>d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate());
+const weekKey=t=>{const d=new Date(t);d.setHours(0,0,0,0);d.setDate(d.getDate()-((d.getDay()+6)%7));return ymd(d)};
+const wkLabel=k=>{const [y,m,d]=k.split('-').map(Number);return 'Week of '+new Date(y,m-1,d).toLocaleDateString('en-US',{month:'short',day:'numeric'})};
+const fmtT=t=>new Date(t).toLocaleString('en-US',{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'});
+
+function fresh(){
+  const pool={},totals={},teams=Object.entries(TEAMS).map(([name,ps])=>({id:uid(),name,roster:ps.map(p=>p[0])}));
+  [...Object.values(TEAMS).flat(),...UNDRAFTED].forEach(([n,c,g,a,r])=>{pool[norm(n)]={name:n,c,g,amt:a,rank:r};totals[norm(n)]=a});
+  return {set:{name:'Fantasy Billiards League',season:2026,rosterSize:5,capZeros:false,ytdRound:false,poolPages:10,maxPages:60},
+    teams,pool,snaps:[{week:weekKey(BASE_T),season:2026,t:BASE_T,src:'draft-day baseline',totals,rosters:teams.map(t=>({id:t.id,roster:[...t.roster]}))}],lastFetch:BASE_T,proxy:0};
+}
+let S;
+try{S=JSON.parse(localStorage.getItem(KEY))}catch(e){}
+if(!S||!S.set)S=fresh();
+const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){status('Could not save to this browser\'s storage.')}};
+const status=m=>{$('status').textContent=m};
+const owner=()=>{const o={};S.teams.forEach(t=>t.roster.forEach(n=>o[norm(n)]=t.id));return o};
+
+/* ---------- scoring ---------- */
+function rounds(){
+  const sn=S.snaps.filter(s=>s.season==S.set.season).sort((a,b)=>a.t-b.t);
+  const known={},out=[];
+  sn.forEach((s,i)=>{
+    const rows=[];
+    s.rosters.forEach(t=>t.roster.forEach(n=>{
+      const k=norm(n),prev=known[k]??0,cur=(k in s.totals)?s.totals[k]:prev;
+      rows.push({tid:t.id,name:n,raw:Math.max(0,cur-prev)});
+    }));
+    Object.assign(known,s.totals);
+    if(i===0&&!S.set.ytdRound){out.push({week:s.week,t:s.t,base:true,rows:[],cap:0});return}
+    const base=S.set.capZeros?rows:rows.filter(r=>r.raw>0);
+    const cap=base.length?base.reduce((a,r)=>a+r.raw,0)/base.length:0;
+    rows.forEach(r=>r.pts=Math.min(r.raw,cap));
+    out.push({week:s.week,t:s.t,cap,rows});
+  });
+  return out;
+}
+function standings(R){
+  const m={};S.teams.forEach(t=>m[t.id]={t,pts:0,raw:0,best:0,weeks:0});
+  R.filter(r=>!r.base).forEach(r=>{const per={};r.rows.forEach(x=>{if(!m[x.tid])return;m[x.tid].pts+=x.pts;m[x.tid].raw+=x.raw;per[x.tid]=(per[x.tid]||0)+x.pts});
+    Object.entries(per).forEach(([id,v])=>{m[id].best=Math.max(m[id].best,v)})});
+  return Object.values(m).sort((a,b)=>b.pts-a.pts||b.raw-a.raw);
+}
+const ball=i=>{const c=BALLS[i%8],stripe=i>=8&&i<15;return `<span class="ball" style="background:${stripe?`linear-gradient(#fff 0 22%,${c} 22% 78%,#fff 78%)`:c}"><span>${i+1}</span></span>`};
+
+/* ---------- render ---------- */
+let rdSel=null,rdLen=0;
+function render(){
+  const R=rounds(),scored=R.filter(r=>!r.base);
+  $('lgName').textContent=S.set.name;
+  $('lgSub').textContent=`${S.set.season} season · ${S.teams.length} teams · ${S.set.rosterSize} players each · ${scored.length} round${scored.length==1?'':'s'} scored`;
+  document.title=S.set.name;
+  // standings
+  const st=standings(R),top=Math.max(1,...st.map(x=>x.pts));
+  $('stTitle').textContent=scored.length?`${st[0].t.name} leads with ${usd(st[0].pts)}`:'Standings';
+  $('stRule').textContent=scored.length?`Scored on prize money, with each weekly round capped at that week's average among drafted players${S.set.capZeros?' (including $0 weeks)':' who earned'}, so one runaway pick can't decide the league.`:'No rounds scored yet. Draft your rosters, then refresh earnings to take the first weekly snapshot.';
+  $('stTable').innerHTML=`<thead><tr><th>#</th><th>Team</th><th class="num">Points</th><th class="num">Raw winnings</th><th class="num">Lost to cap</th><th class="num">Best week</th></tr></thead><tbody>`+
+    st.map((x,i)=>`<tr><td>${ball(i)}</td><td><b>${esc(x.t.name)}</b><div class="small mute">${x.t.roster.map(esc).join(', ')||'No players yet'}</div><div class="bar"><i style="width:${(x.pts/top*100).toFixed(1)}%"></i></div></td><td class="num"><b>${usd(x.pts)}</b></td><td class="num">${usd(x.raw)}</td><td class="num">${usd(x.raw-x.pts)}</td><td class="num">${usd(x.best)}</td></tr>`).join('')+'</tbody>';
+  // rounds
+  if(!R.length){$('rdChips').innerHTML='';$('rdBody').innerHTML='<div class="card empty">Rounds appear here after the first refresh.</div>'}
+  else{
+    if(R.length!==rdLen||!R.find(r=>r.week===rdSel)){rdSel=R[R.length-1].week;rdLen=R.length}
+    $('rdChips').innerHTML=R.map(r=>`<button data-w="${r.week}" aria-pressed="${r.week===rdSel}">${wkLabel(r.week)}</button>`).join('');
+    const r=R.find(r=>r.week===rdSel),tn={};S.teams.forEach(t=>tn[t.id]=t.name);
+    if(r.base)$('rdBody').innerHTML=`<div class="card empty">Starting snapshot (${fmtT(r.t)}). Year-to-date money before this point isn't scored; the first round is next week.</div>`;
+    else{
+      const rows=[...r.rows].sort((a,b)=>b.raw-a.raw),earn=rows.filter(x=>x.raw>0).length,capd=rows.filter(x=>x.raw>r.cap).length;
+      $('rdBody').innerHTML=`<div class="kpis"><div><span class="mute small">Round cap</span><b>${usd(r.cap)}</b></div><div><span class="mute small">Drafted players who earned</span><b>${earn} of ${rows.length}</b></div><div><span class="mute small">Players capped</span><b>${capd}</b></div><div><span class="mute small">Snapshot taken</span><b>${fmtT(r.t)}</b></div></div>
+      <div class="card scroll"><table class="stack"><thead><tr><th>Player</th><th>Team</th><th class="num">Earned this week</th><th class="num">Points</th></tr></thead><tbody>${rows.map(x=>`<tr><td>${esc(x.name)}</td><td>${esc(tn[x.tid]||'Removed team')}</td><td class="num">${usd(x.raw)}</td><td class="num ${x.raw>r.cap?'capped':''}">${usd(x.pts)}${x.raw>r.cap?' (capped)':''}</td></tr>`).join('')||'<tr><td colspan="4" class="mute">No drafted players this week.</td></tr>'}</tbody></table></div>`;
+    }
+  }
+  renderDraft();renderSettings();renderData();
+}
+function renderDraft(){
+  const n=S.set.rosterSize;
+  $('teamCards').innerHTML=S.teams.map(t=>`<div class="card team"><input data-tn="${t.id}" value="${esc(t.name)}" aria-label="Team name"><div class="small mute" style="margin:6px 0">${t.roster.length} of ${n} players</div>${
+    Array.from({length:n},(_,i)=>t.roster[i]?`<div class="slot"><span>${esc(t.roster[i])}</span><button data-rm="${t.id}|${i}" aria-label="Remove ${esc(t.roster[i])}">Remove</button></div>`:`<div class="slot open">Open slot</div>`).join('')}</div>`).join('');
+  const o=owner(),q=norm($('q').value),gf=$('gf').value,tn={};S.teams.forEach(t=>tn[t.id]=t.name);
+  const open=S.teams.filter(t=>t.roster.length<n);
+  const list=Object.entries(S.pool).map(([k,p])=>({k,...p})).filter(p=>(!q||norm(p.name).includes(q))&&(!gf||(gf==='free'?!o[p.k]:p.g===gf))).sort((a,b)=>(a.rank||9e9)-(b.rank||9e9)||b.amt-a.amt);
+  $('poolTable').innerHTML=`<thead><tr><th>#</th><th>Player</th><th class="num">YTD</th><th>Team</th></tr></thead><tbody>`+list.slice(0,300).map(p=>`<tr><td class="mute">${p.rank||''}</td><td>${esc(p.name)} <span class="small mute">${esc(p.c||'')}${p.g?' · '+esc(p.g):''}</span></td><td class="num">${p.amt?usd(p.amt):''}</td><td>${o[p.k]?esc(tn[o[p.k]]):open.length?`<select data-as="${esc(p.k)}" aria-label="Assign ${esc(p.name)}"><option value="">Assign…</option>${open.map(t=>`<option value="${t.id}">${esc(t.name)}</option>`).join('')}</select>`:'<span class="mute small">Rosters full</span>'}</td></tr>`).join('')+(list.length?'':'<tr><td colspan="4" class="mute">No players match.</td></tr>')+'</tbody>';
+}
+function renderSettings(){
+  const s=S.set,a=document.activeElement;
+  [['sName',s.name],['sSeason',s.season],['sTeams',S.teams.length],['sRoster',s.rosterSize],['sPool',s.poolPages],['sMax',s.maxPages]].forEach(([id,v])=>{if(a!==$(id))$(id).value=v});
+  $('sZeros').checked=s.capZeros;$('sYtd').checked=s.ytdRound;
+}
+function renderData(){
+  const next=S.lastFetch?S.lastFetch+WEEK:Date.now();
+  $('dSched').textContent=S.lastFetch?`Last refreshed ${fmtT(S.lastFetch)}. The page refreshes itself automatically the first time it's opened on or after ${fmtT(next)}. The Refresh button works any time; refreshing more than once in a week just updates that week's snapshot.`:'Not refreshed yet. The first refresh takes the opening snapshot.';
+  const sn=[...S.snaps].sort((a,b)=>b.t-a.t);
+  $('snapTable').innerHTML=`<thead><tr><th>Week</th><th>Season</th><th class="num">Players</th><th></th></tr></thead><tbody>${sn.map(s=>`<tr><td>${wkLabel(s.week)}<div class="small mute">${fmtT(s.t)} · ${esc(s.src)}</div></td><td>${s.season}</td><td class="num">${Object.keys(s.totals).length}</td><td><button data-del="${s.t}">Delete</button></td></tr>`).join('')||'<tr><td colspan="4" class="mute">None yet.</td></tr>'}</tbody>`;
+  const left=S.lastFetch+WEEK-Date.now();
+  status(busy?$('status').textContent:S.lastFetch?(left>0?`Updated ${fmtT(S.lastFetch)} · next auto refresh in ${Math.ceil(left/864e5)} day${Math.ceil(left/864e5)==1?'':'s'}`:'Weekly refresh due'):'Not refreshed yet');
+}
+
+/* ---------- fetching ---------- */
+let busy=false;
+async function getHTML(url){
+  const order=[S.proxy||0,...PROXIES.keys()].filter((v,i,a)=>a.indexOf(v)===i);
+  for(const i of order){
+    try{
+      const ac=new AbortController(),tm=setTimeout(()=>ac.abort(),20000);
+      const r=await fetch(PROXIES[i](url),{signal:ac.signal});clearTimeout(tm);
+      if(!r.ok)continue;const t=await r.text();
+      if(/<tr/i.test(t)){S.proxy=i;return t}
+    }catch(e){}
+  }
+  throw new Error('blocked');
+}
+function parseHTML(html){
+  const d=new DOMParser().parseFromString(html,'text/html'),out=[];
+  d.querySelectorAll('tr').forEach(tr=>{
+    const td=[...tr.querySelectorAll('td')];if(td.length<3)return;
+    const t=td.map(c=>c.textContent.trim().replace(/\s+/g,' '));
+    const mi=t.findIndex(x=>/^\$\s*[\d,]+(\.\d+)?$/.test(x));if(mi<1)return;
+    const a=tr.querySelector('a[href*="/person/"]');
+    const name=(a?a.textContent:t[mi-1]).trim().replace(/\s+/g,' ');if(!name)return;
+    out.push({name,amt:money(t[mi]),rank:parseInt(t[0])||0,g:t.find(x=>x==='M'||x==='W')||'',c:t.find(x=>/^[A-Z]{3}$/.test(x))||''});
+  });
+  return out;
+}
+function parseText(txt){
+  const out=[];
+  txt.split(/\r?\n/).forEach(l=>{
+    const m=l.match(/^\s*(\d+)?\s*(?:\b(M|W)\b)?\s*(?:\b(?:Pool|Snooker|Carom|Billiards)\b)?\s*(?:\b([A-Z]{3})\b)?\s*(.+?)\s*\$\s*([\d,]+(?:\.\d+)?)\s*$/);
+    if(!m)return;const name=m[4].replace(/[\t,]+$/,'').trim();if(!name||/^name$/i.test(name))return;
+    out.push({name,amt:money(m[5]),rank:parseInt(m[1])||0,g:m[2]||'',c:m[3]||''});
+  });
+  return out;
+}
+function addToPool(rows){rows.forEach(r=>{const k=norm(r.name),p=S.pool[k]||{};S.pool[k]={name:r.name,c:r.c||p.c,g:r.g||p.g,amt:r.amt,rank:r.rank||p.rank}})}
+function commit(totals,src,merge){
+  const now=Date.now(),wk=weekKey(now);
+  let s=S.snaps.find(x=>x.week===wk&&x.season==S.set.season);
+  if(s&&merge)Object.assign(s.totals,totals);else if(s)s.totals=totals;
+  else{s={week:wk,season:S.set.season,totals};S.snaps.push(s)}
+  s.t=now;s.src=src;s.rosters=S.teams.map(t=>({id:t.id,roster:[...t.roster]}));
+  S.lastFetch=now;save();render();
+}
+async function refresh(){
+  if(busy)return;busy=true;$('btnRefresh').disabled=true;
+  const need=new Set(S.teams.flatMap(t=>t.roster.map(norm))),totals={};let pages=0;
+  try{
+    for(let p=1;p<=S.set.maxPages;p++){
+      status(`Reading leaderboard page ${p}…`);
+      const rows=parseHTML(await getHTML(`https://www.azbilliards.com/leaderboard/?pyear=${S.set.season}&player_gender=All&pg=${p}`));
+      if(!rows.length)break;pages=p;
+      rows.forEach(r=>{const k=norm(r.name);totals[k]=r.amt;need.delete(k)});
+      if(p<=S.set.poolPages)addToPool(rows);
+      if(p>=S.set.poolPages&&!need.size)break;
+    }
+    if(!pages)throw new Error('empty');
+    busy=false;commit(totals,`web, ${pages} page${pages==1?'':'s'}`,false);
+    status(`Updated from ${pages} page${pages==1?'':'s'}${need.size?` · ${need.size} drafted player${need.size==1?'':'s'} not found`:''}`);
+  }catch(e){
+    busy=false;status('Couldn\'t reach AZBilliards from this browser. Use Data → Paste leaderboard rows instead.');
+  }
+  $('btnRefresh').disabled=false;
+}
+
+/* ---------- events ---------- */
+const views=['standings','rounds','draft','settings','data'];
+function show(v){views.forEach(x=>$('v-'+x).classList.toggle('on',x===v));document.querySelectorAll('#tabs button').forEach(b=>b.setAttribute('aria-selected',b.dataset.t===v));try{localStorage.setItem(KEY+'.tab',v)}catch(e){}}
+$('tabs').addEventListener('click',e=>{const b=e.target.closest('button');if(b)show(b.dataset.t)});
+$('btnRefresh').addEventListener('click',refresh);
+$('rdChips').addEventListener('click',e=>{const b=e.target.closest('button');if(b){rdSel=b.dataset.w;render()}});
+$('q').addEventListener('input',renderDraft);$('gf').addEventListener('change',renderDraft);
+$('teamCards').addEventListener('change',e=>{const id=e.target.dataset.tn;if(id){const t=S.teams.find(t=>t.id===id);t.name=e.target.value.trim()||t.name;save();render()}});
+$('teamCards').addEventListener('click',e=>{const v=e.target.dataset.rm;if(!v)return;const [id,i]=v.split('|');S.teams.find(t=>t.id===id).roster.splice(+i,1);save();render()});
+$('poolTable').addEventListener('change',e=>{const k=e.target.dataset.as,id=e.target.value;if(!k||!id)return;const t=S.teams.find(t=>t.id===id);if(t.roster.length<S.set.rosterSize&&!owner()[k]){t.roster.push(S.pool[k].name);save();render()}});
+$('btnAdd').addEventListener('click',()=>{const n=$('addName').value.trim();if(!n)return;const k=norm(n);if(!S.pool[k])S.pool[k]={name:n,c:'',g:'',amt:0,rank:0};$('addName').value='';$('q').value=n;save();render()});
+const num=(id,lo,hi,d)=>{const v=parseInt($(id).value);return isNaN(v)?d:Math.min(hi,Math.max(lo,v))};
+$('setForm').addEventListener('change',()=>{
+  const s=S.set;s.name=$('sName').value.trim()||s.name;s.season=num('sSeason',2000,2100,s.season);
+  s.rosterSize=num('sRoster',1,30,s.rosterSize);s.poolPages=num('sPool',1,130,s.poolPages);s.maxPages=Math.max(s.poolPages,num('sMax',1,130,s.maxPages));
+  s.capZeros=$('sZeros').checked;s.ytdRound=$('sYtd').checked;
+  const n=num('sTeams',2,24,S.teams.length);
+  while(S.teams.length<n)S.teams.push({id:uid(),name:'Team '+(S.teams.length+1),roster:[]});
+  S.teams.length=n;S.teams.forEach(t=>t.roster.length=Math.min(t.roster.length,s.rosterSize));
+  save();render();
+});
+$('btnPaste').addEventListener('click',()=>{
+  const rows=parseText($('paste').value);
+  if(!rows.length){status('No leaderboard rows found in the pasted text.');return}
+  addToPool(rows);const t={};rows.forEach(r=>t[norm(r.name)]=r.amt);
+  commit(t,'pasted',true);$('paste').value='';status(`Imported ${rows.length} pasted rows into this week's snapshot.`);
+});
+$('snapTable').addEventListener('click',e=>{const t=e.target.dataset.del;if(!t)return;
+  if(e.target.dataset.sure){S.snaps=S.snaps.filter(s=>s.t!=t);save();render()}else{e.target.dataset.sure=1;e.target.textContent='Confirm delete'}});
+const backup=()=>JSON.stringify(S,null,1);
+$('btnExport').addEventListener('click',()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([backup()],{type:'application/json'}));a.download=`fantasy-billiards-${ymd(new Date())}.json`;document.body.appendChild(a);a.click();a.remove()});
+$('btnCopy').addEventListener('click',async e=>{try{await navigator.clipboard.writeText(backup());e.target.textContent='Copied'}catch(err){e.target.textContent='Copy blocked'}setTimeout(()=>e.target.textContent='Copy backup',2000)});
+$('fileIn').addEventListener('change',async e=>{const f=e.target.files[0];if(!f)return;try{const d=JSON.parse(await f.text());if(!d.set||!d.teams)throw 0;S=d;save();render();status('Backup restored.')}catch(err){status('That file isn\'t a league backup.')}e.target.value=''});
+$('btnReset').addEventListener('click',e=>{if(e.target.dataset.sure){S=fresh();save();render();e.target.textContent='Reset league';delete e.target.dataset.sure}else{e.target.dataset.sure=1;e.target.textContent='Click again to erase everything'}});
+
+let tab='standings';try{tab=localStorage.getItem(KEY+'.tab')||tab}catch(e){}
+show(views.includes(tab)?tab:'standings');save();render();
+if(Date.now()-S.lastFetch>=WEEK)refresh();
+}
+</script>
+</body>
+</html>
