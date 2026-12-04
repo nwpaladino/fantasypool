@@ -74,12 +74,19 @@ main{padding:28px 0 60px}
 .empty{padding:28px;text-align:center;color:var(--mute)}
 .pls{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(230px,100%),1fr));column-gap:24px;margin-top:6px;font-size:14px;color:var(--mute)}
 .pls div{display:flex;justify-content:space-between;gap:10px;padding:2px 0;border-bottom:1px dotted var(--line)}
-.pls em{font-style:normal;color:var(--ink);font-weight:600;margin-left:6px}
+.pls span:last-child{color:var(--ink);font-weight:600}.pls small{font-size:12px;opacity:.75;margin-left:4px}.pls i{font-style:normal;font-weight:500;font-size:12px;color:var(--red);margin-right:4px}
+.caps{display:flex;flex-wrap:wrap;gap:8px 18px;margin:-6px 0 18px;font-size:14px;color:var(--mute)}.caps b{color:var(--ink);font-variant-numeric:tabular-nums}
+.th{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.fly{position:relative}.flyb{min-height:36px;padding:0 12px;font-size:14px}.flyb[aria-expanded=true]{background:var(--felt);color:#fff;border-color:var(--felt)}
+.flyp{position:absolute;right:0;top:calc(100% + 8px);z-index:5;width:min(460px,86vw);background:var(--card);border:1px solid var(--line);border-radius:12px;padding:8px 12px;box-shadow:0 14px 34px rgba(0,0,0,.22)}
+.flyp table{font-size:14px}.flyp td,.flyp th{padding:7px 6px}.flyp tfoot td{font-weight:600;border-bottom:0}
+@media(max-width:600px){.stack td.full{position:relative}.fly{position:static}.flyp{left:-4px;right:-4px;top:auto;width:auto;margin-top:8px;padding:6px 8px}.stack .flyp thead{display:table-header-group}.stack .flyp tr{display:table-row}.stack .flyp td{display:table-cell;padding:6px 4px;border-bottom:1px solid var(--line);text-align:right}.stack .flyp td:first-child{text-align:left}.stack .flyp td::before{content:none}.flyp th{padding:6px 4px;font-size:12px}}
 </style>
 <main class="wrap">
   <section class="view on" id="v-standings">
     <h2 class="lead" id="stTitle">Standings</h2>
     <p class="rule mute" id="stRule"></p>
+    <div class="caps" id="capRow"></div>
     <div class="card scroll"><table class="stack" id="stTable"></table></div>
   </section>
 
@@ -97,7 +104,7 @@ main{padding:28px 0 60px}
   </style>
   <section class="view" id="v-draft">
     <h2 class="lead">Rosters</h2>
-    <p class="rule mute">Assign players from the leaderboard pool. A player can only be on one team. Roster changes count from the current week's round onward.</p>
+    <p class="rule mute">Assign players from the leaderboard pool. A player can only be on one team. Each slot is a draft round; caps are set per round, so keep players in the round they were picked.</p>
     <div class="dgrid">
       <div class="teams" id="teamCards"></div>
       <div class="card">
@@ -122,11 +129,9 @@ main{padding:28px 0 60px}
       <label>League name<input id="sName"></label>
       <label>Season<input id="sSeason" type="number" min="2000" max="2100"><small>Uses that year's AZBilliards money list.</small></label>
       <label>Number of teams<input id="sTeams" type="number" min="2" max="24"></label>
-      <label>Roster size<input id="sRoster" type="number" min="1" max="30"><small>Shrinking it drops the last players from each roster.</small></label>
+      <label>Roster size<input id="sRoster" type="number" min="1" max="30"><small>One slot per draft round. Shrinking it drops the last rounds.</small></label>
       <label>Leaderboard pages for player pool<input id="sPool" type="number" min="1" max="130"><small>15 players a page.</small></label>
       <label>Max pages to search for drafted players<input id="sMax" type="number" min="1" max="130"><small>A drafted player not found by then counts as unchanged.</small></label>
-      <label class="chk"><input type="checkbox" id="sZeros"><span>Count non-earners in the cap average<br><small>Off: the cap is the average among drafted players who earned that week. On: every drafted player counts, including $0 weeks (lower cap).</small></span></label>
-      <label class="chk"><input type="checkbox" id="sYtd"><span>Score year-to-date money as the first round<br><small>Off: the first refresh is just a starting point and scoring begins the week after.</small></span></label>
     </div>
   </section>
 
@@ -183,7 +188,7 @@ const fmtT=t=>new Date(t).toLocaleString('en-US',{month:'short',day:'numeric',ho
 function fresh(){
   const pool={},totals={},teams=Object.entries(TEAMS).map(([name,ps])=>({id:uid(),name,roster:ps.map(p=>p[0])}));
   [...Object.values(TEAMS).flat(),...UNDRAFTED].forEach(([n,c,g,a,r])=>{pool[norm(n)]={name:n,c,g,amt:a,rank:r};totals[norm(n)]=a});
-  return {set:{name:'Fantasy Billiards League',season:2026,rosterSize:5,capZeros:false,ytdRound:false,poolPages:10,maxPages:60},
+  return {set:{name:'Fantasy Billiards League',season:2026,rosterSize:5,poolPages:10,maxPages:60},
     teams,pool,snaps:[{week:weekKey(BASE_T),season:2026,t:BASE_T,src:'draft-day baseline',totals,rosters:teams.map(t=>({id:t.id,roster:[...t.roster]}))}],lastFetch:BASE_T,proxy:0};
 }
 let S;
@@ -191,66 +196,48 @@ try{S=JSON.parse(localStorage.getItem(KEY))}catch(e){}
 if(!S||!S.set)S=fresh();
 const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){status('Could not save to this browser\'s storage.')}};
 const status=m=>{$('status').textContent=m};
-const owner=()=>{const o={};S.teams.forEach(t=>t.roster.forEach(n=>o[norm(n)]=t.id));return o};
+const owner=()=>{const o={};S.teams.forEach(t=>t.roster.forEach(n=>{if(n)o[norm(n)]=t.id}));return o};
 
-/* ---------- scoring ---------- */
-function rounds(){
-  const sn=S.snaps.filter(s=>s.season==S.set.season).sort((a,b)=>a.t-b.t);
-  const known={},out=[];
-  sn.forEach((s,i)=>{
-    const rows=[];
-    s.rosters.forEach(t=>t.roster.forEach(n=>{
-      const k=norm(n),prev=known[k]??0,cur=(k in s.totals)?s.totals[k]:prev;
-      rows.push({tid:t.id,name:n,raw:Math.max(0,cur-prev)});
-    }));
-    Object.assign(known,s.totals);
-    if(i===0&&!S.set.ytdRound){out.push({week:s.week,t:s.t,base:true,rows:[],cap:0});return}
-    const base=S.set.capZeros?rows:rows.filter(r=>r.raw>0);
-    const cap=base.length?base.reduce((a,r)=>a+r.raw,0)/base.length:0;
-    rows.forEach(r=>r.pts=Math.min(r.raw,cap));
-    out.push({week:s.week,t:s.t,cap,rows});
-  });
-  return out;
-}
+/* ---------- scoring: season money capped at each draft round's average ---------- */
 function latest(){const k={};S.snaps.filter(s=>s.season==S.set.season).sort((a,b)=>a.t-b.t).forEach(s=>Object.assign(k,s.totals));return k}
-function standings(R){
-  const m={},L=latest(),pp={};
-  R.filter(r=>!r.base).forEach(r=>r.rows.forEach(x=>{const k=x.tid+'|'+norm(x.name);pp[k]=(pp[k]||0)+x.pts;if(m[x.tid]){m[x.tid].pts+=x.pts;m[x.tid].raw+=x.raw}}));
-  S.teams.forEach(t=>{const players=t.roster.map(n=>({name:n,money:L[norm(n)]??S.pool[norm(n)]?.amt??0,pts:pp[t.id+'|'+norm(n)]||0}));
-    m[t.id]={t,pts:0,raw:0,players,money:players.reduce((a,p)=>a+p.money,0)}});
-  R.filter(r=>!r.base).forEach(r=>r.rows.forEach(x=>{if(m[x.tid]){m[x.tid].pts+=x.pts;m[x.tid].raw+=x.raw}}));
-  return Object.values(m).sort((a,b)=>b.pts-a.pts||b.raw-a.raw||b.money-a.money);
+function scoreboard(){
+  const L=latest(),n=S.set.rosterSize,money=nm=>L[norm(nm)]??S.pool[norm(nm)]?.amt??0,caps=[];
+  for(let r=0;r<n;r++){const v=S.teams.map(t=>t.roster[r]).filter(Boolean).map(money);caps[r]=v.length?v.reduce((a,b)=>a+b,0)/v.length:0}
+  const st=S.teams.map(t=>{const players=[];
+    for(let r=0;r<n;r++){const nm=t.roster[r];if(!nm)continue;const m=money(nm);players.push({name:nm,round:r+1,money:m,cap:caps[r],pts:Math.min(m,caps[r])})}
+    return {t,players,pts:players.reduce((a,p)=>a+p.pts,0),money:players.reduce((a,p)=>a+p.money,0)};
+  }).sort((a,b)=>b.pts-a.pts||b.money-a.money);
+  return {st,caps};
 }
 const ball=i=>{const c=BALLS[i%8],stripe=i>=8&&i<15;return `<span class="ball" style="background:${stripe?`linear-gradient(#fff 0 22%,${c} 22% 78%,#fff 78%)`:c}"><span>${i+1}</span></span>`};
 
 /* ---------- render ---------- */
+let openFly=null;
+function flyout(x){return `<div class="flyp" role="dialog" aria-label="${esc(x.t.name)} season money"><table><thead><tr><th>Player</th><th class="num">Season money</th><th class="num">Round cap</th><th class="num">Points</th></tr></thead><tbody>${x.players.map(p=>`<tr><td>${esc(p.name)}<div class="small mute">Round ${p.round}</div></td><td class="num">${usd(p.money)}</td><td class="num">${usd(p.cap)}</td><td class="num"><b>${usd(p.pts)}</b></td></tr>`).join('')}</tbody><tfoot><tr><td>Team</td><td class="num">${usd(x.money)}</td><td class="num"></td><td class="num"><b>${usd(x.pts)}</b></td></tr><tr><td colspan="4" class="small mute">Lost to caps: ${usd(x.money-x.pts)}</td></tr></tfoot></table></div>`}
 function render(){
-  const R=rounds(),scored=R.filter(r=>!r.base);
+  const {st,caps}=scoreboard(),asOf=S.snaps.length?Math.max(...S.snaps.map(s=>s.t)):0,top=Math.max(1,...st.map(x=>x.pts));
   $('lgName').textContent=S.set.name;
-  $('lgSub').textContent=`${S.set.season} season · ${S.teams.length} teams · ${S.set.rosterSize} players each · ${scored.length} round${scored.length==1?'':'s'} scored`;
+  $('lgSub').textContent=`${S.set.season} season · ${S.teams.length} teams · ${S.set.rosterSize} draft rounds${asOf?' · money as of '+fmtT(asOf):''}`;
   document.title=S.set.name;
-  // standings
-  const st=standings(R),top=Math.max(1,...st.map(x=>x.pts));
-  $('stTitle').textContent=scored.length?`${st[0].t.name} leads with ${usd(st[0].pts)}`:'Standings';
-  $('stRule').textContent=scored.length?`Scored on prize money, with each weekly round capped at that week's average among drafted players${S.set.capZeros?' (including $0 weeks)':' who earned'}, so one runaway pick can't decide the league.`:`Points start with the first weekly round, the week after ${S.snaps.length?fmtT(Math.min(...S.snaps.map(s=>s.t))):'the first refresh'}. Until then, teams are ordered by season money.`;
-  const sc=scored.length;
-  $('stTable').innerHTML=`<thead><tr><th>#</th><th>Team</th><th class="num">Points</th><th class="num">Season money</th>${sc?'<th class="num">Lost to cap</th>':''}</tr></thead><tbody>`+
-    st.map((x,i)=>`<tr><td class="full">${ball(i)}</td><td class="full"><b>${esc(x.t.name)}</b><div class="pls">${x.players.map(p=>`<div><span>${esc(p.name)}</span><span class="num">${usd(p.money)}${sc?` <em>${usd(p.pts)} pts</em>`:''}</span></div>`).join('')||'<div class="mute">No players yet</div>'}</div>${sc?`<div class="bar"><i style="width:${(x.pts/top*100).toFixed(1)}%"></i></div>`:''}</td><td class="num"><b>${usd(x.pts)}</b></td><td class="num">${usd(x.money)}</td>${sc?`<td class="num">${usd(x.raw-x.pts)}</td>`:''}</tr>`).join('')+'</tbody>';
+  $('stTitle').textContent=st[0]&&st[0].pts?`${st[0].t.name} leads with ${usd(st[0].pts)}`:'Standings';
+  $('stRule').textContent='Each player scores their season prize money, capped at the average of everyone taken in the same draft round, so one runaway pick can\'t decide the league.';
+  $('capRow').innerHTML=caps.map((c,i)=>`<span>Round ${i+1} cap <b>${usd(c)}</b></span>`).join('');
+  $('stTable').innerHTML=`<thead><tr><th>#</th><th>Team</th><th class="num">Points</th></tr></thead><tbody>`+
+    st.map((x,i)=>`<tr><td class="full">${ball(i)}</td><td class="full"><div class="th"><b>${esc(x.t.name)}</b><span class="fly"><button class="flyb" data-fly="${x.t.id}" aria-expanded="${openFly===x.t.id}">Season money</button>${openFly===x.t.id?flyout(x):''}</span></div><div class="pls">${x.players.map(p=>`<div><span>${esc(p.name)} <small>Rd ${p.round}</small></span><span class="num">${p.money>p.cap?'<i>capped</i> ':''}${usd(p.pts)}</span></div>`).join('')||'<div class="mute">No players yet</div>'}</div><div class="bar"><i style="width:${(x.pts/top*100).toFixed(1)}%"></i></div></td><td class="num"><b>${usd(x.pts)}</b></td></tr>`).join('')+'</tbody>';
   renderDraft();renderSettings();renderData();
 }
 function renderDraft(){
   const n=S.set.rosterSize;
-  $('teamCards').innerHTML=S.teams.map(t=>`<div class="card team"><input data-tn="${t.id}" value="${esc(t.name)}" aria-label="Team name"><div class="small mute" style="margin:6px 0">${t.roster.length} of ${n} players</div>${
-    Array.from({length:n},(_,i)=>t.roster[i]?`<div class="slot"><span>${esc(t.roster[i])}</span><button data-rm="${t.id}|${i}" aria-label="Remove ${esc(t.roster[i])}">Remove</button></div>`:`<div class="slot open">Open slot</div>`).join('')}</div>`).join('');
+  $('teamCards').innerHTML=S.teams.map(t=>`<div class="card team"><input data-tn="${t.id}" value="${esc(t.name)}" aria-label="Team name"><div class="small mute" style="margin:6px 0">${t.roster.filter(Boolean).length} of ${n} players</div>${
+    Array.from({length:n},(_,i)=>t.roster[i]?`<div class="slot"><span><small class="mute">Rd ${i+1}</small> ${esc(t.roster[i])}</span><button data-rm="${t.id}|${i}" aria-label="Remove ${esc(t.roster[i])}">Remove</button></div>`:`<div class="slot open">Rd ${i+1} · open</div>`).join('')}</div>`).join('');
   const o=owner(),q=norm($('q').value),gf=$('gf').value,tn={};S.teams.forEach(t=>tn[t.id]=t.name);
-  const open=S.teams.filter(t=>t.roster.length<n);
+  const open=S.teams.filter(t=>t.roster.filter(Boolean).length<n);
   const list=Object.entries(S.pool).map(([k,p])=>({k,...p})).filter(p=>(!q||norm(p.name).includes(q))&&(!gf||(gf==='free'?!o[p.k]:p.g===gf))).sort((a,b)=>(a.rank||9e9)-(b.rank||9e9)||b.amt-a.amt);
   $('poolTable').innerHTML=`<thead><tr><th>#</th><th>Player</th><th class="num">YTD</th><th>Team</th></tr></thead><tbody>`+list.slice(0,300).map(p=>`<tr><td class="mute">${p.rank||''}</td><td>${esc(p.name)} <span class="small mute">${esc(p.c||'')}${p.g?' · '+esc(p.g):''}</span></td><td class="num">${p.amt?usd(p.amt):''}</td><td>${o[p.k]?esc(tn[o[p.k]]):open.length?`<select data-as="${esc(p.k)}" aria-label="Assign ${esc(p.name)}"><option value="">Assign…</option>${open.map(t=>`<option value="${t.id}">${esc(t.name)}</option>`).join('')}</select>`:'<span class="mute small">Rosters full</span>'}</td></tr>`).join('')+(list.length?'':'<tr><td colspan="4" class="mute">No players match.</td></tr>')+'</tbody>';
 }
 function renderSettings(){
   const s=S.set,a=document.activeElement;
   [['sName',s.name],['sSeason',s.season],['sTeams',S.teams.length],['sRoster',s.rosterSize],['sPool',s.poolPages],['sMax',s.maxPages]].forEach(([id,v])=>{if(a!==$(id))$(id).value=v});
-  $('sZeros').checked=s.capZeros;$('sYtd').checked=s.ytdRound;
 }
 function renderData(){
   const next=S.lastFetch?S.lastFetch+WEEK:Date.now();
@@ -307,7 +294,7 @@ function commit(totals,src,merge){
 }
 async function refresh(){
   if(busy)return;busy=true;$('btnRefresh').disabled=true;
-  const need=new Set(S.teams.flatMap(t=>t.roster.map(norm))),totals={};let pages=0;
+  const need=new Set(S.teams.flatMap(t=>t.roster.filter(Boolean).map(norm))),totals={};let pages=0;
   try{
     for(let p=1;p<=S.set.maxPages;p++){
       status(`Reading leaderboard page ${p}…`);
@@ -331,16 +318,19 @@ const views=['standings','draft','settings','data'];
 function show(v){views.forEach(x=>$('v-'+x).classList.toggle('on',x===v));document.querySelectorAll('#tabs button').forEach(b=>b.setAttribute('aria-selected',b.dataset.t===v));try{localStorage.setItem(KEY+'.tab',v)}catch(e){}}
 $('tabs').addEventListener('click',e=>{const b=e.target.closest('button');if(b)show(b.dataset.t)});
 $('btnRefresh').addEventListener('click',refresh);
+$('stTable').addEventListener('click',e=>{const b=e.target.closest('.flyb');if(!b)return;openFly=openFly===b.dataset.fly?null:b.dataset.fly;render();if(openFly)document.querySelector('.flyb[aria-expanded=true]')?.focus()});
+document.addEventListener('click',e=>{if(openFly&&!e.target.closest('.fly')){openFly=null;render()}});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&openFly){openFly=null;render()}});
 $('q').addEventListener('input',renderDraft);$('gf').addEventListener('change',renderDraft);
 $('teamCards').addEventListener('change',e=>{const id=e.target.dataset.tn;if(id){const t=S.teams.find(t=>t.id===id);t.name=e.target.value.trim()||t.name;save();render()}});
-$('teamCards').addEventListener('click',e=>{const v=e.target.dataset.rm;if(!v)return;const [id,i]=v.split('|');S.teams.find(t=>t.id===id).roster.splice(+i,1);save();render()});
-$('poolTable').addEventListener('change',e=>{const k=e.target.dataset.as,id=e.target.value;if(!k||!id)return;const t=S.teams.find(t=>t.id===id);if(t.roster.length<S.set.rosterSize&&!owner()[k]){t.roster.push(S.pool[k].name);save();render()}});
+$('teamCards').addEventListener('click',e=>{const v=e.target.dataset.rm;if(!v)return;const [id,i]=v.split('|');S.teams.find(t=>t.id===id).roster[+i]='';save();render()});
+$('poolTable').addEventListener('change',e=>{const k=e.target.dataset.as,id=e.target.value;if(!k||!id)return;const t=S.teams.find(t=>t.id===id);let slot=-1;for(let r=0;r<S.set.rosterSize;r++)if(!t.roster[r]){slot=r;break}
+  if(slot>=0&&!owner()[k]){t.roster[slot]=S.pool[k].name;save();render()}});
 $('btnAdd').addEventListener('click',()=>{const n=$('addName').value.trim();if(!n)return;const k=norm(n);if(!S.pool[k])S.pool[k]={name:n,c:'',g:'',amt:0,rank:0};$('addName').value='';$('q').value=n;save();render()});
 const num=(id,lo,hi,d)=>{const v=parseInt($(id).value);return isNaN(v)?d:Math.min(hi,Math.max(lo,v))};
 $('setForm').addEventListener('change',()=>{
   const s=S.set;s.name=$('sName').value.trim()||s.name;s.season=num('sSeason',2000,2100,s.season);
   s.rosterSize=num('sRoster',1,30,s.rosterSize);s.poolPages=num('sPool',1,130,s.poolPages);s.maxPages=Math.max(s.poolPages,num('sMax',1,130,s.maxPages));
-  s.capZeros=$('sZeros').checked;s.ytdRound=$('sYtd').checked;
   const n=num('sTeams',2,24,S.teams.length);
   while(S.teams.length<n)S.teams.push({id:uid(),name:'Team '+(S.teams.length+1),roster:[]});
   S.teams.length=n;S.teams.forEach(t=>t.roster.length=Math.min(t.roster.length,s.rosterSize));
