@@ -29,7 +29,7 @@ input,select,textarea{min-height:44px;padding:8px 12px;border-radius:10px;border
 table{width:100%;border-collapse:collapse}th,td{padding:10px 8px;border-bottom:1px solid var(--line);text-align:left;vertical-align:middle}th{font-size:14px;color:var(--mute);font-weight:600}
 .scroll{overflow-x:auto}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
-@media(max-width:600px){table{font-size:14px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;color:var(--mute)}.stack td:empty{display:none}}
+@media(max-width:600px){table{font-size:14px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;color:var(--mute)}.stack td:empty{display:none}.stack td.full{padding-inline-start:0}.stack td.full::before{content:none}}
 </style>
 <script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
 </head>
@@ -55,7 +55,6 @@ table{width:100%;border-collapse:collapse}th,td{padding:10px 8px;border-bottom:1
     </div>
     <nav class="tabs" role="tablist" id="tabs">
       <button data-t="standings" aria-selected="true">Standings</button>
-      <button data-t="rounds">Rounds</button>
       <button data-t="draft">Rosters</button>
       <button data-t="settings">League settings</button>
       <button data-t="data">Data</button>
@@ -73,6 +72,9 @@ main{padding:28px 0 60px}
 .lead{font-size:clamp(22px,3vw,30px);margin-bottom:6px}
 .rule{margin:0 0 18px;max-width:70ch}
 .empty{padding:28px;text-align:center;color:var(--mute)}
+.pls{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(230px,100%),1fr));column-gap:24px;margin-top:6px;font-size:14px;color:var(--mute)}
+.pls div{display:flex;justify-content:space-between;gap:10px;padding:2px 0;border-bottom:1px dotted var(--line)}
+.pls em{font-style:normal;color:var(--ink);font-weight:600;margin-left:6px}
 </style>
 <main class="wrap">
   <section class="view on" id="v-standings">
@@ -81,20 +83,6 @@ main{padding:28px 0 60px}
     <div class="card scroll"><table class="stack" id="stTable"></table></div>
   </section>
 
-  <style>
-  .chips{display:flex;gap:8px;overflow-x:auto;padding-bottom:6px;margin-bottom:14px}
-  .chips button{flex:none}.chips button[aria-pressed=true]{background:var(--felt);color:#fff;border-color:var(--felt)}
-  .kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:12px;margin-bottom:14px}
-  .kpis div{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px 14px}
-  .kpis b{display:block;font:700 26px "Barlow Condensed",sans-serif}
-  .capped{color:var(--red);font-weight:600}
-  </style>
-  <section class="view" id="v-rounds">
-    <h2 class="lead">Weekly rounds</h2>
-    <p class="rule mute">Each round is one calendar week (Monday start). A player's round earnings are the growth in their AZBilliards year-to-date total since the previous week's snapshot. No player can score more than the round's cap.</p>
-    <div class="chips" id="rdChips"></div>
-    <div id="rdBody"></div>
-  </section>
 
   <style>
   .dgrid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.3fr);gap:18px;align-items:start}
@@ -224,16 +212,18 @@ function rounds(){
   });
   return out;
 }
+function latest(){const k={};S.snaps.filter(s=>s.season==S.set.season).sort((a,b)=>a.t-b.t).forEach(s=>Object.assign(k,s.totals));return k}
 function standings(R){
-  const m={};S.teams.forEach(t=>m[t.id]={t,pts:0,raw:0,best:0,weeks:0});
-  R.filter(r=>!r.base).forEach(r=>{const per={};r.rows.forEach(x=>{if(!m[x.tid])return;m[x.tid].pts+=x.pts;m[x.tid].raw+=x.raw;per[x.tid]=(per[x.tid]||0)+x.pts});
-    Object.entries(per).forEach(([id,v])=>{m[id].best=Math.max(m[id].best,v)})});
-  return Object.values(m).sort((a,b)=>b.pts-a.pts||b.raw-a.raw);
+  const m={},L=latest(),pp={};
+  R.filter(r=>!r.base).forEach(r=>r.rows.forEach(x=>{const k=x.tid+'|'+norm(x.name);pp[k]=(pp[k]||0)+x.pts;if(m[x.tid]){m[x.tid].pts+=x.pts;m[x.tid].raw+=x.raw}}));
+  S.teams.forEach(t=>{const players=t.roster.map(n=>({name:n,money:L[norm(n)]??S.pool[norm(n)]?.amt??0,pts:pp[t.id+'|'+norm(n)]||0}));
+    m[t.id]={t,pts:0,raw:0,players,money:players.reduce((a,p)=>a+p.money,0)}});
+  R.filter(r=>!r.base).forEach(r=>r.rows.forEach(x=>{if(m[x.tid]){m[x.tid].pts+=x.pts;m[x.tid].raw+=x.raw}}));
+  return Object.values(m).sort((a,b)=>b.pts-a.pts||b.raw-a.raw||b.money-a.money);
 }
 const ball=i=>{const c=BALLS[i%8],stripe=i>=8&&i<15;return `<span class="ball" style="background:${stripe?`linear-gradient(#fff 0 22%,${c} 22% 78%,#fff 78%)`:c}"><span>${i+1}</span></span>`};
 
 /* ---------- render ---------- */
-let rdSel=null,rdLen=0;
 function render(){
   const R=rounds(),scored=R.filter(r=>!r.base);
   $('lgName').textContent=S.set.name;
@@ -242,22 +232,10 @@ function render(){
   // standings
   const st=standings(R),top=Math.max(1,...st.map(x=>x.pts));
   $('stTitle').textContent=scored.length?`${st[0].t.name} leads with ${usd(st[0].pts)}`:'Standings';
-  $('stRule').textContent=scored.length?`Scored on prize money, with each weekly round capped at that week's average among drafted players${S.set.capZeros?' (including $0 weeks)':' who earned'}, so one runaway pick can't decide the league.`:'No rounds scored yet. Draft your rosters, then refresh earnings to take the first weekly snapshot.';
-  $('stTable').innerHTML=`<thead><tr><th>#</th><th>Team</th><th class="num">Points</th><th class="num">Raw winnings</th><th class="num">Lost to cap</th><th class="num">Best week</th></tr></thead><tbody>`+
-    st.map((x,i)=>`<tr><td>${ball(i)}</td><td><b>${esc(x.t.name)}</b><div class="small mute">${x.t.roster.map(esc).join(', ')||'No players yet'}</div><div class="bar"><i style="width:${(x.pts/top*100).toFixed(1)}%"></i></div></td><td class="num"><b>${usd(x.pts)}</b></td><td class="num">${usd(x.raw)}</td><td class="num">${usd(x.raw-x.pts)}</td><td class="num">${usd(x.best)}</td></tr>`).join('')+'</tbody>';
-  // rounds
-  if(!R.length){$('rdChips').innerHTML='';$('rdBody').innerHTML='<div class="card empty">Rounds appear here after the first refresh.</div>'}
-  else{
-    if(R.length!==rdLen||!R.find(r=>r.week===rdSel)){rdSel=R[R.length-1].week;rdLen=R.length}
-    $('rdChips').innerHTML=R.map(r=>`<button data-w="${r.week}" aria-pressed="${r.week===rdSel}">${wkLabel(r.week)}</button>`).join('');
-    const r=R.find(r=>r.week===rdSel),tn={};S.teams.forEach(t=>tn[t.id]=t.name);
-    if(r.base)$('rdBody').innerHTML=`<div class="card empty">Starting snapshot (${fmtT(r.t)}). Year-to-date money before this point isn't scored; the first round is next week.</div>`;
-    else{
-      const rows=[...r.rows].sort((a,b)=>b.raw-a.raw),earn=rows.filter(x=>x.raw>0).length,capd=rows.filter(x=>x.raw>r.cap).length;
-      $('rdBody').innerHTML=`<div class="kpis"><div><span class="mute small">Round cap</span><b>${usd(r.cap)}</b></div><div><span class="mute small">Drafted players who earned</span><b>${earn} of ${rows.length}</b></div><div><span class="mute small">Players capped</span><b>${capd}</b></div><div><span class="mute small">Snapshot taken</span><b>${fmtT(r.t)}</b></div></div>
-      <div class="card scroll"><table class="stack"><thead><tr><th>Player</th><th>Team</th><th class="num">Earned this week</th><th class="num">Points</th></tr></thead><tbody>${rows.map(x=>`<tr><td>${esc(x.name)}</td><td>${esc(tn[x.tid]||'Removed team')}</td><td class="num">${usd(x.raw)}</td><td class="num ${x.raw>r.cap?'capped':''}">${usd(x.pts)}${x.raw>r.cap?' (capped)':''}</td></tr>`).join('')||'<tr><td colspan="4" class="mute">No drafted players this week.</td></tr>'}</tbody></table></div>`;
-    }
-  }
+  $('stRule').textContent=scored.length?`Scored on prize money, with each weekly round capped at that week's average among drafted players${S.set.capZeros?' (including $0 weeks)':' who earned'}, so one runaway pick can't decide the league.`:`Points start with the first weekly round, the week after ${S.snaps.length?fmtT(Math.min(...S.snaps.map(s=>s.t))):'the first refresh'}. Until then, teams are ordered by season money.`;
+  const sc=scored.length;
+  $('stTable').innerHTML=`<thead><tr><th>#</th><th>Team</th><th class="num">Points</th><th class="num">Season money</th>${sc?'<th class="num">Lost to cap</th>':''}</tr></thead><tbody>`+
+    st.map((x,i)=>`<tr><td class="full">${ball(i)}</td><td class="full"><b>${esc(x.t.name)}</b><div class="pls">${x.players.map(p=>`<div><span>${esc(p.name)}</span><span class="num">${usd(p.money)}${sc?` <em>${usd(p.pts)} pts</em>`:''}</span></div>`).join('')||'<div class="mute">No players yet</div>'}</div>${sc?`<div class="bar"><i style="width:${(x.pts/top*100).toFixed(1)}%"></i></div>`:''}</td><td class="num"><b>${usd(x.pts)}</b></td><td class="num">${usd(x.money)}</td>${sc?`<td class="num">${usd(x.raw-x.pts)}</td>`:''}</tr>`).join('')+'</tbody>';
   renderDraft();renderSettings();renderData();
 }
 function renderDraft(){
@@ -349,11 +327,10 @@ async function refresh(){
 }
 
 /* ---------- events ---------- */
-const views=['standings','rounds','draft','settings','data'];
+const views=['standings','draft','settings','data'];
 function show(v){views.forEach(x=>$('v-'+x).classList.toggle('on',x===v));document.querySelectorAll('#tabs button').forEach(b=>b.setAttribute('aria-selected',b.dataset.t===v));try{localStorage.setItem(KEY+'.tab',v)}catch(e){}}
 $('tabs').addEventListener('click',e=>{const b=e.target.closest('button');if(b)show(b.dataset.t)});
 $('btnRefresh').addEventListener('click',refresh);
-$('rdChips').addEventListener('click',e=>{const b=e.target.closest('button');if(b){rdSel=b.dataset.w;render()}});
 $('q').addEventListener('input',renderDraft);$('gf').addEventListener('change',renderDraft);
 $('teamCards').addEventListener('change',e=>{const id=e.target.dataset.tn;if(id){const t=S.teams.find(t=>t.id===id);t.name=e.target.value.trim()||t.name;save();render()}});
 $('teamCards').addEventListener('click',e=>{const v=e.target.dataset.rm;if(!v)return;const [id,i]=v.split('|');S.teams.find(t=>t.id===id).roster.splice(+i,1);save();render()});
