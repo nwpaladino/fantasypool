@@ -75,6 +75,11 @@ main{padding:28px 0 60px}
 .pls{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(230px,100%),1fr));column-gap:24px;margin-top:6px;font-size:14px;color:var(--mute)}
 .pls div{display:flex;justify-content:space-between;gap:10px;padding:2px 0;border-bottom:1px dotted var(--line)}
 .pls span:last-child{color:var(--ink);font-weight:600}.pls small{font-size:12px;opacity:.75;margin-left:4px}.pls i{font-style:normal;font-weight:500;font-size:12px;color:var(--red);margin-right:4px}
+.mbar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;margin:0 0 12px}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:10px;overflow:hidden;background:var(--card)}
+.seg button{border:0;border-radius:0;border-inline-start:1px solid var(--line);background:transparent}.seg button:first-child{border-inline-start:0}
+.seg button[aria-pressed=true]{background:var(--felt);color:#fff}
+@media(max-width:420px){.seg button{padding:0 10px;font-size:15px}}
 .caps{display:flex;flex-wrap:wrap;gap:8px 18px;margin:-6px 0 18px;font-size:14px;color:var(--mute)}.caps b{color:var(--ink);font-variant-numeric:tabular-nums}
 .th{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
 .fly{position:relative}.flyb{min-height:36px;padding:0 12px;font-size:14px}.flyb[aria-expanded=true]{background:var(--felt);color:#fff;border-color:var(--felt)}
@@ -87,6 +92,7 @@ main{padding:28px 0 60px}
     <h2 class="lead" id="stTitle">Standings</h2>
     <p class="rule mute" id="stRule"></p>
     <div class="caps" id="capRow"></div>
+    <div class="mbar"><span class="mute small" id="ptsHead">Points</span><div class="seg" id="modeSel" role="group" aria-label="How points are counted"><button data-m="flat">150K cap</button><button data-m="dynamic">Dynamic cap</button><button data-m="raw">Raw dollars</button></div></div>
     <div class="card scroll"><table class="stack" id="stTable"></table></div>
   </section>
 
@@ -203,25 +209,29 @@ function latest(){const k={};S.snaps.filter(s=>s.season==S.set.season).sort((a,b
 function scoreboard(){
   const L=latest(),n=S.set.rosterSize,money=nm=>L[norm(nm)]??S.pool[norm(nm)]?.amt??0,caps=[];
   for(let r=0;r<n;r++){const v=S.teams.map(t=>t.roster[r]).filter(Boolean).map(money);caps[r]=v.length?v.reduce((a,b)=>a+b,0)/v.length:0}
+  const mode=S.mode||'dynamic',capOf=r=>mode==='flat'?150000:mode==='raw'?Infinity:caps[r];
   const st=S.teams.map(t=>{const players=[];
-    for(let r=0;r<n;r++){const nm=t.roster[r];if(!nm)continue;const m=money(nm);players.push({name:nm,round:r+1,money:m,cap:caps[r],pts:Math.min(m,caps[r])})}
+    for(let r=0;r<n;r++){const nm=t.roster[r];if(!nm)continue;const m=money(nm),c=capOf(r);players.push({name:nm,round:r+1,money:m,cap:c,pts:Math.min(m,c)})}
     return {t,players,pts:players.reduce((a,p)=>a+p.pts,0),money:players.reduce((a,p)=>a+p.money,0)};
   }).sort((a,b)=>b.pts-a.pts||b.money-a.money);
-  return {st,caps};
+  return {st,caps,mode};
 }
 const ball=i=>{const c=BALLS[i%8],stripe=i>=8&&i<15;return `<span class="ball" style="background:${stripe?`linear-gradient(#fff 0 22%,${c} 22% 78%,#fff 78%)`:c}"><span>${i+1}</span></span>`};
 
 /* ---------- render ---------- */
 let openFly=null;
-function flyout(x){return `<div class="flyp" role="dialog" aria-label="${esc(x.t.name)} season money"><table><thead><tr><th>Player</th><th class="num">Season money</th><th class="num">Round cap</th><th class="num">Points</th></tr></thead><tbody>${x.players.map(p=>`<tr><td>${esc(p.name)}<div class="small mute">Round ${p.round}</div></td><td class="num">${usd(p.money)}</td><td class="num">${usd(p.cap)}</td><td class="num"><b>${usd(p.pts)}</b></td></tr>`).join('')}</tbody><tfoot><tr><td>Team</td><td class="num">${usd(x.money)}</td><td class="num"></td><td class="num"><b>${usd(x.pts)}</b></td></tr><tr><td colspan="4" class="small mute">Lost to caps: ${usd(x.money-x.pts)}</td></tr></tfoot></table></div>`}
+function flyout(x){return `<div class="flyp" role="dialog" aria-label="${esc(x.t.name)} season money"><table><thead><tr><th>Player</th><th class="num">Season money</th><th class="num">Cap</th><th class="num">Points</th></tr></thead><tbody>${x.players.map(p=>`<tr><td>${esc(p.name)}<div class="small mute">Round ${p.round}</div></td><td class="num">${usd(p.money)}</td><td class="num">${p.cap===Infinity?'None':usd(p.cap)}</td><td class="num"><b>${usd(p.pts)}</b></td></tr>`).join('')}</tbody><tfoot><tr><td>Team</td><td class="num">${usd(x.money)}</td><td class="num"></td><td class="num"><b>${usd(x.pts)}</b></td></tr><tr><td colspan="4" class="small mute">Lost to caps: ${usd(x.money-x.pts)}</td></tr></tfoot></table></div>`}
 function render(){
-  const {st,caps}=scoreboard(),asOf=S.snaps.length?Math.max(...S.snaps.map(s=>s.t)):0,top=Math.max(1,...st.map(x=>x.pts));
+  const {st,caps,mode}=scoreboard(),asOf=S.snaps.length?Math.max(...S.snaps.map(s=>s.t)):0,top=Math.max(1,...st.map(x=>x.pts));
   $('lgName').textContent=S.set.name;
   $('lgSub').textContent=`${S.set.season} season · ${S.teams.length} teams · ${S.set.rosterSize} draft rounds${asOf?' · money as of '+fmtT(asOf):''}`;
   document.title=S.set.name;
   $('stTitle').textContent=st[0]&&st[0].pts?`${st[0].t.name} leads with ${usd(st[0].pts)}`:'Standings';
-  $('stRule').textContent='Each player scores their season prize money, capped at the average of everyone taken in the same draft round, so one runaway pick can\'t decide the league.';
-  $('capRow').innerHTML=caps.map((c,i)=>`<span>Round ${i+1} cap <b>${usd(c)}</b></span>`).join('');
+  $('stRule').textContent=mode==='flat'?'Each player scores their season prize money, capped at $150,000.':mode==='raw'?'Each player scores their full season prize money, with no cap.':'Each player scores their season prize money, capped at the average of everyone taken in the same draft round, so one runaway pick can\'t decide the league.';
+  $('capRow').innerHTML=mode==='dynamic'?caps.map((c,i)=>`<span>Round ${i+1} cap <b>${usd(c)}</b></span>`).join(''):'';
+  $('capRow').hidden=mode!=='dynamic';
+  document.querySelectorAll('#modeSel button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.m===mode));
+  $('ptsHead').textContent=mode==='flat'?'Points at 150K cap':mode==='raw'?'Raw dollars':'Points at dynamic cap';
   $('stTable').innerHTML=`<thead><tr><th>#</th><th>Team</th><th class="num">Points</th></tr></thead><tbody>`+
     st.map((x,i)=>`<tr><td class="full">${ball(i)}</td><td class="full"><div class="th"><b>${esc(x.t.name)}</b><span class="fly"><button class="flyb" data-fly="${x.t.id}" aria-expanded="${openFly===x.t.id}">Season money</button>${openFly===x.t.id?flyout(x):''}</span></div><div class="pls">${x.players.map(p=>`<div><span>${esc(p.name)} <small>Rd ${p.round}</small></span><span class="num">${p.money>p.cap?'<i>capped</i> ':''}${usd(p.pts)}</span></div>`).join('')||'<div class="mute">No players yet</div>'}</div><div class="bar"><i style="width:${(x.pts/top*100).toFixed(1)}%"></i></div></td><td class="num"><b>${usd(x.pts)}</b></td></tr>`).join('')+'</tbody>';
   renderDraft();renderSettings();renderData();
@@ -318,6 +328,7 @@ const views=['standings','draft','settings','data'];
 function show(v){views.forEach(x=>$('v-'+x).classList.toggle('on',x===v));document.querySelectorAll('#tabs button').forEach(b=>b.setAttribute('aria-selected',b.dataset.t===v));try{localStorage.setItem(KEY+'.tab',v)}catch(e){}}
 $('tabs').addEventListener('click',e=>{const b=e.target.closest('button');if(b)show(b.dataset.t)});
 $('btnRefresh').addEventListener('click',refresh);
+$('modeSel').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;S.mode=b.dataset.m;save();render()});
 $('stTable').addEventListener('click',e=>{const b=e.target.closest('.flyb');if(!b)return;openFly=openFly===b.dataset.fly?null:b.dataset.fly;render();if(openFly)document.querySelector('.flyb[aria-expanded=true]')?.focus()});
 document.addEventListener('click',e=>{if(openFly&&!e.target.closest('.fly')){openFly=null;render()}});
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&openFly){openFly=null;render()}});
